@@ -4,7 +4,7 @@ export
 setup:
 	go get -u github.com/swaggo/swag/cmd/swag
 	go install github.com/swaggo/swag/cmd/swag@latest
-	swag init -g ./cmd/server/main.go -o ./docs
+	swag init -g ./main.go -o ./docs
 	go get -u github.com/swaggo/gin-swagger
 	go get -u github.com/swaggo/files
 
@@ -13,7 +13,7 @@ build-docker:
 
 run-local:
 	docker compose up -d db postgres redis
-	go run cmd/server/main.go
+	go run main.go
 
 up:
 	docker compose up
@@ -31,10 +31,10 @@ test:
 	go test -v ./... -race -cover
 
 seed:
-	go run pkg/database/seeders/main.go up
+	go run cmd/seeder/main.go up
 
 seed-clear:
-	go run pkg/database/seeders/main.go down
+	go run cmd/seeder/main.go down
 
 clean:
 	docker compose down db postgres redis

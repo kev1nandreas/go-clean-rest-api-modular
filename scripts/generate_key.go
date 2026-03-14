@@ -2,9 +2,10 @@ package main
 
 import (
 	"fmt"
-	"github.com/kev1nandreas/go-rest-api-template/pkg/auth"
+
+	authmodule "github.com/kev1nandreas/go-rest-api-template/modules/auth"
 )
 
 func main() {
-	fmt.Println(auth.GenerateRandomKey())
+	fmt.Println(authmodule.GenerateRandomKey())
 }
