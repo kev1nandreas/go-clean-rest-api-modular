@@ -2,96 +2,84 @@ package services
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 
+	"github.com/kev1nandreas/go-rest-api-template/modules/book-system/internal/app/commands"
+	"github.com/kev1nandreas/go-rest-api-template/modules/book-system/internal/app/listeners"
+	"github.com/kev1nandreas/go-rest-api-template/modules/book-system/internal/app/queries"
 	"github.com/kev1nandreas/go-rest-api-template/modules/book-system/internal/domain/entities"
-	"github.com/kev1nandreas/go-rest-api-template/modules/book-system/internal/domain/repositories"
-	"github.com/kev1nandreas/go-rest-api-template/shared/cache"
+	"github.com/kev1nandreas/go-rest-api-template/modules/book-system/internal/domain/valueobjects"
 )
 
 type Service interface {
-	FindBooks(ctx context.Context, offset, limit int) ([]entities.Book, int64, error)
+	FindBooks(ctx context.Context, params valueobjects.BookListParams) ([]entities.Book, int64, error)
 	FindBook(ctx context.Context, id string) (*entities.Book, error)
-	CreateBook(ctx context.Context, input entities.CreateBookRequest) (*entities.Book, error)
-	UpdateBook(ctx context.Context, id string, input entities.UpdateBookRequest) (*entities.Book, error)
-	DeleteBook(ctx context.Context, id string) error
+	CreateBook(ctx context.Context, input entities.CreateBookRequest, source string) (*entities.Book, error)
+	UpdateBook(ctx context.Context, id string, input entities.UpdateBookRequest, source string) (*entities.Book, error)
+	DeleteBook(ctx context.Context, id string, source string) error
+}
+
+type Dependencies struct {
+	ListBooks  *queries.ListBooksHandler
+	FindBook   *queries.FindBookHandler
+	CreateBook *commands.CreateBookHandler
+	UpdateBook *commands.UpdateBookHandler
+	DeleteBook *commands.DeleteBookHandler
+	Dispatcher *listeners.Dispatcher
 }
 
 type bookService struct {
-	repo  repositories.BookRepository
-	cache cache.Cache
+	listBooks  *queries.ListBooksHandler
+	findBook   *queries.FindBookHandler
+	createBook *commands.CreateBookHandler
+	updateBook *commands.UpdateBookHandler
+	deleteBook *commands.DeleteBookHandler
+	dispatcher *listeners.Dispatcher
 }
 
-func New(repo repositories.BookRepository, cacheClient cache.Cache) Service {
-	return &bookService{repo: repo, cache: cacheClient}
+func New(deps Dependencies) Service {
+	return &bookService{
+		listBooks:  deps.ListBooks,
+		findBook:   deps.FindBook,
+		createBook: deps.CreateBook,
+		updateBook: deps.UpdateBook,
+		deleteBook: deps.DeleteBook,
+		dispatcher: deps.Dispatcher,
+	}
 }
 
-func (s *bookService) FindBooks(ctx context.Context, offset, limit int) ([]entities.Book, int64, error) {
-	cacheKey := fmt.Sprintf("books:%d:%d", offset, limit)
-	if cached, err := s.cache.Get(ctx, cacheKey).Result(); err == nil {
-		var books []entities.Book
-		if err := json.Unmarshal([]byte(cached), &books); err == nil {
-			return books, int64(len(books)), nil
-		}
-	}
-
-	books, total, err := s.repo.FindAll(ctx, offset, limit)
-	if err != nil {
-		return nil, 0, err
-	}
-
-	if payload, err := json.Marshal(books); err == nil {
-		_ = s.cache.Set(ctx, cacheKey, payload, 0).Err()
-	}
-
-	return books, total, nil
+func (s *bookService) FindBooks(ctx context.Context, params valueobjects.BookListParams) ([]entities.Book, int64, error) {
+	return s.listBooks.Handle(ctx, params)
 }
 
 func (s *bookService) FindBook(ctx context.Context, id string) (*entities.Book, error) {
-	return s.repo.FindByID(ctx, id)
+	return s.findBook.Handle(ctx, id)
 }
 
-func (s *bookService) CreateBook(ctx context.Context, input entities.CreateBookRequest) (*entities.Book, error) {
-	book := &entities.Book{Title: input.Title, Author: input.Author}
-	if err := s.repo.Create(ctx, book); err != nil {
+func (s *bookService) CreateBook(ctx context.Context, input entities.CreateBookRequest, source string) (*entities.Book, error) {
+	book, event, err := s.createBook.Handle(ctx, input, source)
+	if err != nil {
 		return nil, err
 	}
-	_ = s.invalidateListCache(ctx)
+	_ = s.dispatcher.Dispatch(ctx, event)
 	return book, nil
 }
 
-func (s *bookService) UpdateBook(ctx context.Context, id string, input entities.UpdateBookRequest) (*entities.Book, error) {
-	book, err := s.repo.FindByID(ctx, id)
+func (s *bookService) UpdateBook(ctx context.Context, id string, input entities.UpdateBookRequest, source string) (*entities.Book, error) {
+	book, event, err := s.updateBook.Handle(ctx, id, input, source)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := s.repo.Update(ctx, book, input); err != nil {
-		return nil, err
-	}
-
-	_ = s.invalidateListCache(ctx)
+	_ = s.dispatcher.Dispatch(ctx, event)
 	return book, nil
 }
 
-func (s *bookService) DeleteBook(ctx context.Context, id string) error {
-	book, err := s.repo.FindByID(ctx, id)
+func (s *bookService) DeleteBook(ctx context.Context, id string, source string) error {
+	event, err := s.deleteBook.Handle(ctx, id, source)
 	if err != nil {
 		return err
 	}
 
-	if err := s.repo.Delete(ctx, book); err != nil {
-		return err
-	}
-
-	return s.invalidateListCache(ctx)
-}
-
-func (s *bookService) invalidateListCache(ctx context.Context) error {
-	keys, err := s.cache.Keys(ctx, "books:*").Result()
-	if err != nil || len(keys) == 0 {
-		return nil
-	}
-	return s.cache.Del(ctx, keys...).Err()
+	_ = s.dispatcher.Dispatch(ctx, event)
+	return nil
 }

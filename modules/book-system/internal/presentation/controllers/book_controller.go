@@ -4,8 +4,11 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	apperrors "github.com/kev1nandreas/go-rest-api-template/modules/book-system/internal/app/errors"
 	"github.com/kev1nandreas/go-rest-api-template/modules/book-system/internal/app/services"
 	"github.com/kev1nandreas/go-rest-api-template/modules/book-system/internal/domain/entities"
+	"github.com/kev1nandreas/go-rest-api-template/modules/book-system/internal/domain/valueobjects"
+	bookmiddlewares "github.com/kev1nandreas/go-rest-api-template/modules/book-system/internal/presentation/middlewares"
 	"github.com/kev1nandreas/go-rest-api-template/shared/pagination"
 	"github.com/kev1nandreas/go-rest-api-template/shared/response"
 )
@@ -20,8 +23,9 @@ func New(service services.Service) *Controller {
 
 func (c *Controller) List(ctx *gin.Context) {
 	params := pagination.ParseParams(ctx)
+	query := valueobjects.NewBookListParams(params.Page, params.PageSize, params.Sort, params.Order)
 
-	books, total, err := c.service.FindBooks(ctx, params.GetOffset(), params.PageSize)
+	books, total, err := c.service.FindBooks(ctx, query)
 	if err != nil {
 		response.NewErrorResponse(http.StatusInternalServerError, "failed to list books", err.Error()).Send(ctx)
 		return
@@ -34,7 +38,13 @@ func (c *Controller) List(ctx *gin.Context) {
 func (c *Controller) FindByID(ctx *gin.Context) {
 	book, err := c.service.FindBook(ctx, ctx.Param("id"))
 	if err != nil {
-		response.NewErrorResponse(http.StatusNotFound, "book not found", err.Error()).Send(ctx)
+		status := http.StatusInternalServerError
+		message := "failed to fetch book"
+		if apperrors.IsBookNotFound(err) {
+			status = http.StatusNotFound
+			message = "book not found"
+		}
+		response.NewErrorResponse(status, message, err.Error()).Send(ctx)
 		return
 	}
 
@@ -48,13 +58,15 @@ func (c *Controller) Create(ctx *gin.Context) {
 		return
 	}
 
-	book, err := c.service.CreateBook(ctx, req)
+	book, err := c.service.CreateBook(ctx, req, bookmiddlewares.RequestSource(ctx))
 	if err != nil {
 		response.NewErrorResponse(http.StatusInternalServerError, "failed to create book", err.Error()).Send(ctx)
 		return
 	}
 
-	response.NewSuccessResponse("created", book).Send(ctx)
+	resp := response.NewSuccessResponse("created", book)
+	resp.StatusCode = http.StatusCreated
+	resp.Send(ctx)
 }
 
 func (c *Controller) Update(ctx *gin.Context) {
@@ -64,9 +76,15 @@ func (c *Controller) Update(ctx *gin.Context) {
 		return
 	}
 
-	book, err := c.service.UpdateBook(ctx, ctx.Param("id"), req)
+	book, err := c.service.UpdateBook(ctx, ctx.Param("id"), req, bookmiddlewares.RequestSource(ctx))
 	if err != nil {
-		response.NewErrorResponse(http.StatusInternalServerError, "failed to update book", err.Error()).Send(ctx)
+		status := http.StatusInternalServerError
+		message := "failed to update book"
+		if apperrors.IsBookNotFound(err) {
+			status = http.StatusNotFound
+			message = "book not found"
+		}
+		response.NewErrorResponse(status, message, err.Error()).Send(ctx)
 		return
 	}
 
@@ -74,10 +92,16 @@ func (c *Controller) Update(ctx *gin.Context) {
 }
 
 func (c *Controller) Delete(ctx *gin.Context) {
-	if err := c.service.DeleteBook(ctx, ctx.Param("id")); err != nil {
-		response.NewErrorResponse(http.StatusInternalServerError, "failed to delete book", err.Error()).Send(ctx)
+	if err := c.service.DeleteBook(ctx, ctx.Param("id"), bookmiddlewares.RequestSource(ctx)); err != nil {
+		status := http.StatusInternalServerError
+		message := "failed to delete book"
+		if apperrors.IsBookNotFound(err) {
+			status = http.StatusNotFound
+			message = "book not found"
+		}
+		response.NewErrorResponse(status, message, err.Error()).Send(ctx)
 		return
 	}
 
-	response.NewSuccessResponse("deleted", nil).Send(ctx)
+	ctx.Status(http.StatusNoContent)
 }

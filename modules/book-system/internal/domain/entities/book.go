@@ -1,6 +1,9 @@
 package entities
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 type Book struct {
 	ID        string    `gorm:"primaryKey;type:uuid;default:gen_random_uuid()" json:"id"`
@@ -18,4 +21,21 @@ type CreateBookRequest struct {
 type UpdateBookRequest struct {
 	Title  string `json:"title"`
 	Author string `json:"author"`
+}
+
+func NewBook(input CreateBookRequest) *Book {
+	return &Book{
+		Title:  strings.TrimSpace(input.Title),
+		Author: strings.TrimSpace(input.Author),
+	}
+}
+
+func (b *Book) ApplyUpdate(input UpdateBookRequest) {
+	if title := strings.TrimSpace(input.Title); title != "" {
+		b.Title = title
+	}
+
+	if author := strings.TrimSpace(input.Author); author != "" {
+		b.Author = author
+	}
 }
